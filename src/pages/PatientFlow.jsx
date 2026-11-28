@@ -139,19 +139,31 @@ export default function PatientFlow() {
         if (withCloudStt && bhasini.hasCloudStt) {
           try {
             let text = '';
-            if (bhasini.isConfigured) {
-              const wavBase64 = await blobToWavBase64(blob);
+            let wavBase64 = '';
+            if (bhasini.isConfigured || bhasini.geminiApiKey) {
+              try {
+                wavBase64 = await blobToWavBase64(blob);
+              } catch (wavErr) {
+                console.warn('WAV encode fallback to raw blob:', wavErr);
+              }
+            }
+            if (bhasini.isConfigured && wavBase64) {
               text = (await bhasini.speechToText(wavBase64, language)) || '';
             }
             if (!text && bhasini.geminiApiKey) {
-              text = (await bhasini.transcribeWithGemini(dataUrl, mimeType, langObj.nameEn)) || '';
+              text = (await bhasini.transcribeWithGemini(
+                wavBase64 || dataUrl,
+                wavBase64 ? 'audio/wav' : mimeType,
+                langObj.nameEn
+              )) || '';
             }
             if (text) {
               setTranscript(processSpeechText(text, language));
             } else {
+              const detail = bhasini.lastError ? ` (${bhasini.lastError})` : '';
               setSpeechError(language === 'hi'
-                ? 'असली आवाज़ सेव हो गई, लेकिन ट्रांसक्रिप्शन नहीं मिला। कृपया नीचे लिखें या API कुंजी जांचें।'
-                : 'Original voice saved, but transcription returned empty. Please type below or check your API key.');
+                ? `असली आवाज़ सेव हो गई, लेकिन ट्रांसक्रिप्शन नहीं मिला${detail}`
+                : `Original voice saved, but transcription failed${detail}`);
             }
           } catch (err) {
             console.warn('Cloud STT failed:', err);

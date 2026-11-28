@@ -29,6 +29,7 @@ function loadStoredSttConfig() {
 class BhasiniService {
   constructor() {
     this.pipelineCache = {};
+    this.lastError = '';
     this.reloadConfig();
   }
 
@@ -147,10 +148,13 @@ class BhasiniService {
   }
 
   /* ── Gemini Audio Transcription (supports regional + mixed languages) ── */
-  async transcribeWithGemini(dataUrl, mimeType, languageName) {
-    if (!this.geminiApiKey || !dataUrl) return null;
-    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-    const cleanMime = (mimeType || 'audio/webm').split(';')[0];
+  async transcribeWithGemini(base64OrDataUrl, mimeType, languageName) {
+    this.lastError = '';
+    if (!this.geminiApiKey || !base64OrDataUrl) return null;
+    const base64 = base64OrDataUrl.includes(',')
+      ? base64OrDataUrl.split(',')[1]
+      : base64OrDataUrl;
+    const cleanMime = (mimeType || 'audio/wav').split(';')[0];
 
     try {
       const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
@@ -179,14 +183,34 @@ class BhasiniService {
               ],
             },
           ],
+          generationConfig: {
+            thinkingConfig: { thinkingBudget: 0 },
+          },
         }),
       });
 
-      if (!res.ok) throw new Error(`Gemini ${res.status}`);
-      const data = await res.json();
-      return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data?.error?.message || `HTTP ${res.status}`;
+        this.lastError = `Gemini (${res.status}): ${msg}`;
+        throw new Error(this.lastError);
+      }
+
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts
+        .filter((p) => !p.thought && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join(' ')
+        .trim();
+
+      if (!text) {
+        const reason = data?.candidates?.[0]?.finishReason || 'empty response';
+        this.lastError = `Gemini: ${reason}`;
+      }
+      return text;
     } catch (err) {
-      console.warn('Gemini STT failed:', err.message);
+      if (!this.lastError) this.lastError = `Gemini: ${err.message}`;
+      console.warn('Gemini STT failed:', this.lastError);
       return null;
     }
   }
