@@ -5,7 +5,7 @@
 import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { LANGUAGES, t } from '../utils/languages';
-import { loadVoices } from '../utils/bhasiniApi';
+import { bhasini, loadVoices } from '../utils/bhasiniApi';
 
 export default function HomePage() {
   const {
@@ -110,12 +110,13 @@ export default function HomePage() {
             <span className="mic-label">{labels.tapToSpeak}</span>
           </button>
 
-          {/* Bhasini status */}
+          {/* Speech & sync status */}
           <div className="bhasini-status">
-            {import.meta.env.VITE_BHASINI_USER_ID &&
-             import.meta.env.VITE_BHASINI_USER_ID !== 'your_user_id_here'
+            {bhasini.isConfigured
               ? '✅ Bhasini API connected'
-              : '🔄 Browser Speech API'}
+              : bhasini.geminiApiKey
+                ? '✅ Gemini 1-Tap STT ready'
+                : '🔄 Browser Speech API'}
             {' · '}
             {cloudEnabled
               ? `☁️ ${labels.cloudSynced || 'Cloud Sync Active'}`

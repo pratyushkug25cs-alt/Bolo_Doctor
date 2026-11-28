@@ -35,6 +35,10 @@ jobs:
         env:
           GITHUB_PAGES: "true"
           VITE_FIREBASE_DB_URL: ${{ vars.VITE_FIREBASE_DB_URL }}
+          VITE_BHASINI_USER_ID: ${{ secrets.VITE_BHASINI_USER_ID }}
+          VITE_BHASINI_ULCA_API_KEY: ${{ secrets.VITE_BHASINI_ULCA_API_KEY }}
+          VITE_BHASINI_API_KEY: ${{ secrets.VITE_BHASINI_API_KEY }}
+          VITE_GEMINI_API_KEY: ${{ secrets.VITE_GEMINI_API_KEY }}
         run: npm run build
 
       - name: Upload artifact

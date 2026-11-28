@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext';
 import { t, getLanguage } from '../utils/languages';
 import { bhasini, createRecognition, speakText, loadVoices } from '../utils/bhasiniApi';
 import { processSpeechText } from '../utils/speechProcessor';
-import { createAudioSession } from '../utils/audioRecorder';
+import { createAudioSession, blobToWavBase64 } from '../utils/audioRecorder';
 
 const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
@@ -130,11 +130,33 @@ export default function PatientFlow() {
     rec.start();
   }, [speechCode, language]);
 
-  /* ── Helper: start MediaRecorder cleanly ── */
-  const beginMediaRecording = useCallback(async (questionKey) => {
+  /* ── Helper: start MediaRecorder cleanly (optionally with Cloud STT) ── */
+  const beginMediaRecording = useCallback(async (questionKey, withCloudStt = false) => {
     const recorder = await createAudioSession({
-      onComplete: (dataUrl) => {
+      onComplete: async (dataUrl, blob, mimeType) => {
         saveAudioUrl(questionKey, dataUrl);
+
+        if (withCloudStt && bhasini.hasCloudStt) {
+          try {
+            let text = '';
+            if (bhasini.isConfigured) {
+              const wavBase64 = await blobToWavBase64(blob);
+              text = (await bhasini.speechToText(wavBase64, language)) || '';
+            }
+            if (!text && bhasini.geminiApiKey) {
+              text = (await bhasini.transcribeWithGemini(dataUrl, mimeType, langObj.nameEn)) || '';
+            }
+            if (text) {
+              setTranscript(processSpeechText(text, language));
+            } else {
+              setSpeechError(language === 'hi'
+                ? 'असली आवाज़ सेव हो गई, लेकिन ट्रांसक्रिप्शन नहीं मिला। कृपया नीचे लिखें या API कुंजी जांचें।'
+                : 'Original voice saved, but transcription returned empty. Please type below or check your API key.');
+            }
+          } catch (err) {
+            console.warn('Cloud STT failed:', err);
+          }
+        }
         setIsProcessing(false);
       },
       onError: (err) => {
@@ -149,9 +171,9 @@ export default function PatientFlow() {
       },
     });
     mediaRecorderRef.current = recorder;
-  }, [saveAudioUrl, language]);
+  }, [saveAudioUrl, language, langObj.nameEn]);
 
-  /* ── Start Speech-to-Text recording ── */
+  /* ── Start Speech-to-Text (+ Audio) recording ── */
   const startRecording = useCallback(async () => {
     /* Stop any AI voice playback first so Android releases audio focus */
     window.speechSynthesis?.cancel();
@@ -161,16 +183,31 @@ export default function PatientFlow() {
     setIsRecording(true);
     audioChunksRef.current = [];
 
-    const recognition = createRecognition(speechCode);
-    const mobile = isMobileBrowser();
     const questionKey = QUESTION_KEYS[step - 1];
 
-    /* On mobile, opening getUserMedia locks the mic in Chrome and blocks
-       Google Speech Recognition ("Chrome is recording"). Only capture
-       MediaRecorder audio simultaneously on desktop or when Bhasini ASR is used. */
-    if (!recognition || bhasini.isConfigured || !mobile) {
+    /* If Bhashini or Gemini STT is configured: 1-tap MediaRecorder ONLY!
+       Captures original voice AND transcribes it simultaneously on ALL phones. */
+    if (bhasini.hasCloudStt) {
       try {
-        await beginMediaRecording(questionKey);
+        await beginMediaRecording(questionKey, true);
+      } catch (err) {
+        console.warn('MediaRecorder failed:', err);
+        setSpeechError(language === 'hi'
+          ? 'माइक्रोफोन की अनुमति नहीं मिली।'
+          : 'Microphone permission denied or unavailable.');
+        setIsRecording(false);
+      }
+      return;
+    }
+
+    const recognition = createRecognition(speechCode);
+    const mobile = isMobileBrowser();
+
+    /* Without Cloud STT on mobile, opening getUserMedia locks Chrome's mic
+       and blocks Google Speech Services. On desktop, both run together. */
+    if (!recognition || !mobile) {
+      try {
+        await beginMediaRecording(questionKey, false);
       } catch (err) {
         console.warn('MediaRecorder not available:', err);
       }
@@ -240,9 +277,13 @@ export default function PatientFlow() {
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
+      /* Cloud STT clears isProcessing inside onComplete/onError */
+      if (!bhasini.hasCloudStt) {
+        setTimeout(() => { setIsProcessing(false); }, 600);
+      }
+    } else {
+      setTimeout(() => { setIsProcessing(false); }, 600);
     }
-
-    setTimeout(() => { setIsProcessing(false); }, 600);
   }, []);
 
   /* ── Dedicated Original Voice Recording (avoids mobile Chrome lock conflict) ── */

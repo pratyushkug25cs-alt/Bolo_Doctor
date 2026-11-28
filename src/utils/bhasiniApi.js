@@ -1,20 +1,66 @@
 /* ─────────────────────────────────────────────
-   bhasiniApi.js — Bhashini (Bhasini) API integration
-   Falls back to browser Speech API when credentials are absent
+   bhasiniApi.js — Speech Recognition & TTS
+   Supports:
+   1. Bhashini (Bhasini) ASR + TTS (if configured)
+   2. Gemini Audio STT (if VITE_GEMINI_API_KEY / saved key set)
+   3. Browser Web Speech API fallback (zero keys needed)
    ───────────────────────────────────────────── */
 
 const ULCA_PIPELINE_URL =
   'https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline';
 const BHASINI_PIPELINE_ID = '64392f96daac500b55c543cd';
+const STT_STORAGE_KEY = 'bolo_stt_config';
+
+function cleanVal(v, placeholder) {
+  if (!v || typeof v !== 'string') return '';
+  const t = v.trim();
+  return !t || t === placeholder ? '' : t;
+}
+
+function loadStoredSttConfig() {
+  try {
+    const raw = localStorage.getItem(STT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
 class BhasiniService {
   constructor() {
-    this.userId = import.meta.env.VITE_BHASINI_USER_ID || '';
-    this.apiKey = import.meta.env.VITE_BHASINI_API_KEY || '';
-    this.ulcaApiKey = import.meta.env.VITE_BHASINI_ULCA_API_KEY || '';
-    this.isConfigured = !!(this.userId && this.ulcaApiKey &&
-      this.userId !== 'your_user_id_here');
     this.pipelineCache = {};
+    this.reloadConfig();
+  }
+
+  reloadConfig() {
+    const stored = loadStoredSttConfig();
+    this.userId =
+      cleanVal(stored.bhasiniUserId, 'your_user_id_here') ||
+      cleanVal(import.meta.env.VITE_BHASINI_USER_ID, 'your_user_id_here');
+    this.apiKey =
+      cleanVal(stored.bhasiniApiKey, 'your_api_key_here') ||
+      cleanVal(import.meta.env.VITE_BHASINI_API_KEY, 'your_api_key_here');
+    this.ulcaApiKey =
+      cleanVal(stored.bhasiniUlcaKey, 'your_ulca_api_key_here') ||
+      cleanVal(import.meta.env.VITE_BHASINI_ULCA_API_KEY, 'your_ulca_api_key_here');
+    this.geminiApiKey =
+      cleanVal(stored.geminiApiKey, 'your_gemini_api_key_here') ||
+      cleanVal(import.meta.env.VITE_GEMINI_API_KEY, 'your_gemini_api_key_here');
+
+    this.isConfigured = !!(this.userId && this.ulcaApiKey);
+    this.hasCloudStt = this.isConfigured || !!this.geminiApiKey;
+  }
+
+  saveConfig({ bhasiniUserId, bhasiniUlcaKey, bhasiniApiKey, geminiApiKey }) {
+    const payload = {
+      bhasiniUserId: bhasiniUserId?.trim() || '',
+      bhasiniUlcaKey: bhasiniUlcaKey?.trim() || '',
+      bhasiniApiKey: bhasiniApiKey?.trim() || '',
+      geminiApiKey: geminiApiKey?.trim() || '',
+    };
+    localStorage.setItem(STT_STORAGE_KEY, JSON.stringify(payload));
+    this.pipelineCache = {};
+    this.reloadConfig();
   }
 
   /* ── Discover pipeline models for a given task + language ── */
@@ -59,7 +105,7 @@ class BhasiniService {
     }
   }
 
-  /* ── ASR: Speech-to-Text ── */
+  /* ── Bhashini ASR: 16kHz WAV base64 -> text ── */
   async speechToText(audioBase64, languageCode) {
     if (!this.isConfigured) return null;
 
@@ -96,6 +142,51 @@ class BhasiniService {
       return data.pipelineResponse?.[0]?.output?.[0]?.source || '';
     } catch (err) {
       console.warn('Bhasini ASR failed:', err.message);
+      return null;
+    }
+  }
+
+  /* ── Gemini Audio Transcription (supports regional + mixed languages) ── */
+  async transcribeWithGemini(dataUrl, mimeType, languageName) {
+    if (!this.geminiApiKey || !dataUrl) return null;
+    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+    const cleanMime = (mimeType || 'audio/webm').split(';')[0];
+
+    try {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': this.geminiApiKey,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text:
+                    `Transcribe this patient's spoken health recording verbatim in ${languageName || 'the spoken language'}. ` +
+                    'Keep any mixed English words as spoken. Return ONLY the plain transcription text without quotes or commentary.',
+                },
+                {
+                  inlineData: {
+                    mimeType: cleanMime,
+                    data: base64,
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+      });
+
+      if (!res.ok) throw new Error(`Gemini ${res.status}`);
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    } catch (err) {
+      console.warn('Gemini STT failed:', err.message);
       return null;
     }
   }
@@ -137,7 +228,6 @@ class BhasiniService {
         data.pipelineResponse?.[0]?.audio?.[0]?.audioContent || '';
       if (!audioContent) return null;
 
-      /* Convert base64 audio to a playable blob URL */
       const byteChars = atob(audioContent);
       const byteNums = new Array(byteChars.length);
       for (let i = 0; i < byteChars.length; i++) {
@@ -179,7 +269,6 @@ export function speakText(text, speechCode) {
     utter.rate = 0.9;
     utter.pitch = 1;
 
-    /* Try to pick a voice that matches the language */
     const voices = window.speechSynthesis.getVoices();
     const match = voices.find(v => v.lang.startsWith(speechCode.split('-')[0]));
     if (match) utter.voice = match;

@@ -6,7 +6,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { LANGUAGES, t } from '../utils/languages';
-import { createRecognition } from '../utils/bhasiniApi';
+import { bhasini, createRecognition } from '../utils/bhasiniApi';
 import { processSpeechText } from '../utils/speechProcessor';
 
 /* ── Tiny mic-input button next to a text field ── */
@@ -65,9 +65,13 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  /* cloud sync setup */
+  /* cloud sync & 1-tap voice STT setup */
   const [showSyncBox, setShowSyncBox] = useState(false);
   const [syncInput, setSyncInput] = useState(cloudUrl || '');
+  const [geminiKeyInput, setGeminiKeyInput] = useState(bhasini.geminiApiKey || '');
+  const [bhashiniUserInput, setBhashiniUserInput] = useState(bhasini.userId || '');
+  const [bhashiniUlcaInput, setBhashiniUlcaInput] = useState(bhasini.ulcaApiKey || '');
+  const [sttActive, setSttActive] = useState(bhasini.hasCloudStt);
   const [syncMsg, setSyncMsg] = useState('');
 
   const labels = t(lang);
@@ -98,12 +102,21 @@ export default function LoginPage() {
 
   const handleSaveSync = () => {
     const saved = updateCloudUrl(syncInput);
-    if (saved) {
-      setSyncMsg(lang === 'hi' ? '✅ क्लाउड सिंक चालू हो गया!' : '✅ Cloud sync enabled!');
+    bhasini.saveConfig({
+      geminiApiKey: geminiKeyInput,
+      bhasiniUserId: bhashiniUserInput,
+      bhasiniUlcaKey: bhashiniUlcaInput,
+    });
+    setSttActive(bhasini.hasCloudStt);
+
+    if (saved || bhasini.hasCloudStt) {
+      setSyncMsg(lang === 'hi'
+        ? '✅ सेटिंग्स सेव हो गईं!'
+        : '✅ Settings saved!');
     } else {
       setSyncMsg(lang === 'hi'
-        ? '⚠️ कृपया https:// से शुरू होने वाला सही Firebase URL डालें'
-        : '⚠️ Enter a valid https:// Firebase RTDB URL');
+        ? '⚠️ कृपया सही Firebase URL या Voice API कुंजी डालें'
+        : '⚠️ Enter a valid Firebase URL or Voice STT API key');
     }
   };
 
@@ -256,7 +269,7 @@ export default function LoginPage() {
         </button>
       </form>
 
-      {/* ── Cloud Sync Status & Setup ── */}
+      {/* ── Cloud Sync & 1-Tap Voice Settings ── */}
       <div className="sync-banner-wrap">
         <button
           type="button"
@@ -265,28 +278,61 @@ export default function LoginPage() {
         >
           {cloudEnabled
             ? `☁️ ${labels.cloudSynced || 'Cloud Sync Active'}`
-            : `💾 ${labels.localOnlyMode || 'Local Mode (Setup Cross-Phone Sync)'}`} ▾
+            : `💾 ${labels.localOnlyMode || 'Local Mode'}`}
+          {' · '}
+          {sttActive ? '🎙️ 1-Tap STT Ready' : '🎙️ Browser Speech'} ▾
         </button>
 
         {showSyncBox && (
           <div className="sync-config-box">
             <p className="sync-help">
               {lang === 'hi'
-                ? 'अलग-अलग फ़ोन पर डेटा सिंक करने के लिए Firebase Realtime Database URL डालें:'
-                : 'Enter a Firebase Realtime Database URL to sync patients & doctors across different phones:'}
+                ? '1) अलग-अलग फ़ोन पर डेटा सिंक के लिए Firebase URL:'
+                : '1) Firebase Realtime Database URL (cross-phone sync):'}
             </p>
             <input
               type="url"
               className="form-input"
-              style={{ fontSize: '0.85rem', padding: '12px' }}
+              style={{ fontSize: '0.8rem', padding: '10px', marginBottom: 10 }}
               placeholder="https://your-project-default-rtdb.firebaseio.com"
               value={syncInput}
               onChange={(e) => setSyncInput(e.target.value)}
             />
+
+            <p className="sync-help">
+              {lang === 'hi'
+                ? '2) मोबाइल पर एक साथ आवाज़ + लिखावट के लिए Gemini API Key (या Bhashini):'
+                : '2) For 1-tap simultaneous audio + text on mobile (Gemini API Key or Bhashini):'}
+            </p>
+            <input
+              type="password"
+              className="form-input"
+              style={{ fontSize: '0.8rem', padding: '10px', marginBottom: 8 }}
+              placeholder="Gemini API Key (AIza...)"
+              value={geminiKeyInput}
+              onChange={(e) => setGeminiKeyInput(e.target.value)}
+            />
+            <input
+              type="text"
+              className="form-input"
+              style={{ fontSize: '0.8rem', padding: '10px', marginBottom: 8 }}
+              placeholder="Bhashini User ID (optional)"
+              value={bhashiniUserInput}
+              onChange={(e) => setBhashiniUserInput(e.target.value)}
+            />
+            <input
+              type="password"
+              className="form-input"
+              style={{ fontSize: '0.8rem', padding: '10px' }}
+              placeholder="Bhashini ULCA API Key (optional)"
+              value={bhashiniUlcaInput}
+              onChange={(e) => setBhashiniUlcaInput(e.target.value)}
+            />
+
             <div className="sync-btn-row">
               <button type="button" className="edit-btn" style={{ padding: '10px', fontSize: '0.85rem' }}
                 onClick={handleSaveSync}>
-                {lang === 'hi' ? 'सेव करें' : 'Save URL'}
+                {lang === 'hi' ? 'सेव करें' : 'Save Settings'}
               </button>
               {cloudEnabled && (
                 <button type="button" className="edit-btn" style={{ padding: '10px', fontSize: '0.85rem' }}
