@@ -8,6 +8,8 @@ import { useApp } from '../context/AppContext';
 import { t } from '../utils/languages';
 import { generateSummary, buildReport } from '../utils/summaryGenerator';
 
+const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
+
 export default function SummaryPage() {
   const {
     language, setScreen, currentUser,
@@ -63,20 +65,23 @@ export default function SummaryPage() {
       </div>
 
       {/* ── Medical sections ── */}
-      {summary.medical.sections.map((sec, i) => (
-        <div key={i} className="summary-card medical-card">
-          <h3 className="card-title">{sec.icon} {sec.label}</h3>
-          <p className="card-body">{sec.value}</p>
+      {summary.medical.sections.map((sec, i) => {
+        const audioUrl = audioUrls?.[QUESTION_KEYS[i]];
+        return (
+          <div key={i} className="summary-card medical-card">
+            <h3 className="card-title">{sec.icon} {sec.label}</h3>
+            <p className="card-body">{sec.value}</p>
 
-          {audioUrls[Object.keys(audioUrls)[i]] && (
-            <div className="audio-player-inline">
-              <audio controls src={audioUrls[Object.keys(audioUrls)[i]]}
-                className="audio-el" />
-              <span className="audio-label">{labels.listenAudio}</span>
-            </div>
-          )}
-        </div>
-      ))}
+            {audioUrl && (
+              <div className="audio-player-inline">
+                <audio controls src={audioUrl}
+                  className="audio-el" />
+                <span className="audio-label">{labels.listenAudio}</span>
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       <p className="summary-timestamp">🕐 {summary.generatedAt}</p>
 

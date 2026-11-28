@@ -20,6 +20,7 @@ function VoiceFillButton({ onResult, speechCode, label }) {
       setListening(false);
       return;
     }
+    window.speechSynthesis?.cancel();
     const rec = createRecognition(speechCode || 'en-IN');
     if (!rec) return;
     recRef.current = rec;

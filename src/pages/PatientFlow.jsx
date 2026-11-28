@@ -11,6 +11,10 @@ import { processSpeechText } from '../utils/speechProcessor';
 
 const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
+function isMobileBrowser() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
 function questionLabel(labels, key) {
   const map = {
     problem:   labels.questionProblem,
@@ -60,6 +64,7 @@ export default function PatientFlow() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [typedText, setTypedText] = useState('');
+  const [speechError, setSpeechError] = useState('');
 
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -91,41 +96,72 @@ export default function PatientFlow() {
     }
   }, [step]);
 
-  useEffect(() => { hasSpokenRef.current = false; }, [step]);
+  useEffect(() => {
+    hasSpokenRef.current = false;
+    setSpeechError('');
+  }, [step]);
+
+  /* Cleanup mic/TTS on unmount */
+  useEffect(() => {
+    return () => {
+      try { recognitionRef.current?.stop(); } catch {}
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try { mediaRecorderRef.current.stop(); } catch {}
+        mediaRecorderRef.current.stream?.getTracks().forEach(tr => tr.stop());
+      }
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
 
   /* ── Voice fill for text fields ── */
   const voiceFillField = useCallback((setter) => {
+    window.speechSynthesis?.cancel();
     const rec = createRecognition(speechCode);
     if (!rec) return;
     rec.continuous = false;
     rec.interimResults = false;
     rec.onresult = (e) => {
       const txt = e.results[0]?.[0]?.transcript || '';
-      setter(txt.trim());
+      setter(processSpeechText(txt.trim(), language));
     };
     rec.start();
-  }, [speechCode]);
+  }, [speechCode, language]);
 
   /* ── Start recording ── */
   const startRecording = useCallback(async () => {
+    /* Stop any AI voice playback first so Android releases audio focus */
+    window.speechSynthesis?.cancel();
+    setIsSpeaking(false);
+    setSpeechError('');
     setTranscript('');
     setIsRecording(true);
     audioChunksRef.current = [];
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-      mediaRecorderRef.current = recorder;
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
-      };
-      recorder.start();
-    } catch (err) {
-      console.warn('MediaRecorder not available:', err);
+    const recognition = createRecognition(speechCode);
+    const mobile = isMobileBrowser();
+
+    /* On mobile, opening getUserMedia locks the mic in Chrome and blocks
+       Google Speech Recognition ("Chrome is recording"). Only capture
+       MediaRecorder audio when Bhasini ASR is used or on desktop. */
+    if (!recognition || bhasini.isConfigured || !mobile) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunksRef.current.push(e.data);
+        };
+        recorder.start();
+      } catch (err) {
+        console.warn('MediaRecorder not available:', err);
+      }
     }
 
-    const recognition = createRecognition(speechCode);
     if (recognition) {
+      /* On mobile Android Chrome, continuous=false is far more reliable and
+         avoids repeated phrase duplication; desktop supports continuous=true */
+      recognition.continuous = !mobile;
       recognitionRef.current = recognition;
       recognition.onresult = (event) => {
         let final = '';
@@ -139,10 +175,42 @@ export default function PatientFlow() {
         }
         setTranscript(processSpeechText(final + interim, language));
       };
-      recognition.onerror = (e) => console.warn('Recognition error:', e.error);
-      recognition.start();
+      recognition.onerror = (e) => {
+        console.warn('Recognition error:', e.error);
+        if (e.error === 'not-allowed') {
+          setSpeechError(language === 'hi'
+            ? 'माइक्रोफोन की अनुमति नहीं है। कृपया ब्राउज़र सेटिंग्स में अनुमति दें।'
+            : 'Microphone permission denied. Please allow mic access in browser settings.');
+        } else if (e.error === 'audio-capture') {
+          setSpeechError(language === 'hi'
+            ? 'माइक्रोफोन उपलब्ध नहीं है। कोई अन्य ऐप बंद करें या नीचे टाइप करें।'
+            : 'Microphone busy or unavailable. Close other recording apps or type below.');
+        } else if (e.error !== 'aborted' && e.error !== 'no-speech') {
+          setSpeechError(language === 'hi'
+            ? 'आवाज़ पहचानने में समस्या आई। फिर कोशिश करें या नीचे टाइप करें।'
+            : 'Could not recognize speech. Please try again or type below.');
+        }
+        setIsRecording(false);
+        setIsProcessing(false);
+      };
+      recognition.onend = () => {
+        recognitionRef.current = null;
+        setIsRecording(false);
+        setIsProcessing(false);
+      };
+      try {
+        recognition.start();
+      } catch (err) {
+        console.warn('Recognition start failed:', err);
+        setIsRecording(false);
+      }
+    } else {
+      setSpeechError(language === 'hi'
+        ? 'इस ब्राउज़र में वॉइस टाइपिंग उपलब्ध नहीं है। कृपया नीचे टाइप करें।'
+        : 'Speech recognition is not supported in this browser. Please type below.');
+      setIsRecording(false);
     }
-  }, [speechCode]);
+  }, [speechCode, language]);
 
   /* ── Stop recording ── */
   const stopRecording = useCallback(() => {
@@ -150,7 +218,7 @@ export default function PatientFlow() {
     setIsProcessing(true);
 
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try { recognitionRef.current.stop(); } catch {}
       recognitionRef.current = null;
     }
 
@@ -165,7 +233,7 @@ export default function PatientFlow() {
       mediaRecorderRef.current.stop();
     }
 
-    setTimeout(() => { setIsProcessing(false); }, 800);
+    setTimeout(() => { setIsProcessing(false); }, 600);
   }, [step, saveAudioUrl]);
 
   /* ── Save & advance ── */
@@ -269,6 +337,12 @@ export default function PatientFlow() {
           : isProcessing ? labels.processing
           : labels.tapToSpeak}
       </p>
+
+      {speechError && (
+        <p className="login-error" style={{ width: '100%', marginBottom: 12 }}>
+          ⚠️ {speechError}
+        </p>
+      )}
 
       {(transcript || isRecording) && (
         <div className="transcript-box">

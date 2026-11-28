@@ -5,7 +5,10 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { t } from '../utils/languages';
+import { t, getLanguage } from '../utils/languages';
+import { bhasini, speakText, loadVoices } from '../utils/bhasiniApi';
+
+const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
 export default function DoctorDashboard() {
   const {
@@ -129,8 +132,32 @@ function ReportDetail({ report, labels, lang, doctorName, onBack, onUpdateNote, 
   const [precautionTxt, setPrecautionTxt] = useState(report.doctorNote?.precautions || '');
   const [noteText, setNoteText] = useState(report.doctorNote?.note || '');
   const [noteSent, setNoteSent] = useState(false);
+  const [playingIdx, setPlayingIdx] = useState(null);
 
   const summary = report.summary;
+
+  const handleSpeakSection = async (text, idx) => {
+    if (!text || text === '—') return;
+    if (playingIdx === idx) {
+      window.speechSynthesis?.cancel();
+      setPlayingIdx(null);
+      return;
+    }
+    setPlayingIdx(idx);
+    const reportLang = report.language || 'hi';
+    const speechCode = getLanguage(reportLang).speechCode;
+    const ttsUrl = await bhasini.textToSpeech(text, reportLang);
+    if (ttsUrl) {
+      const audio = new Audio(ttsUrl);
+      audio.onended = () => setPlayingIdx(null);
+      audio.onerror = () => setPlayingIdx(null);
+      audio.play().catch(() => setPlayingIdx(null));
+    } else {
+      await loadVoices();
+      await speakText(text, speechCode);
+      setPlayingIdx(null);
+    }
+  };
 
   const handleSendNote = () => {
     onUpdateNote({
@@ -173,18 +200,26 @@ function ReportDetail({ report, labels, lang, doctorName, onBack, onUpdateNote, 
 
       {/* ── Medical summary ── */}
       {summary?.medical?.sections?.map((sec, i) => {
-        const audioKeys = Object.keys(report.audioUrls || {});
-        const audioUrl = report.audioUrls?.[audioKeys[i]];
+        const audioUrl = report.audioUrls?.[QUESTION_KEYS[i]];
         return (
           <div key={i} className="summary-card medical-card">
             <h3 className="card-title">{sec.icon} {sec.label}</h3>
             <p className="card-body">{sec.value}</p>
-            {audioUrl && (
+            {audioUrl ? (
               <div className="audio-player-inline">
                 <audio controls src={audioUrl} className="audio-el" />
                 <span className="audio-label">{labels.listenAudio}</span>
               </div>
-            )}
+            ) : sec.value && sec.value !== '—' ? (
+              <button
+                type="button"
+                className="edit-btn"
+                style={{ marginTop: 10, padding: '10px 16px', fontSize: '0.85rem' }}
+                onClick={() => handleSpeakSection(sec.value, i)}
+              >
+                {playingIdx === i ? `⏹️ ${labels.stopAudio}` : `🔊 ${labels.listenAudio}`}
+              </button>
+            ) : null}
           </div>
         );
       })}
