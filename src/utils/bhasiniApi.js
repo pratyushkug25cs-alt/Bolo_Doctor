@@ -156,58 +156,87 @@ class BhasiniService {
       : base64OrDataUrl;
     const cleanMime = (mimeType || 'audio/wav').split(';')[0];
 
-    try {
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': this.geminiApiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text:
-                    `Transcribe this patient's spoken health recording verbatim in ${languageName || 'the spoken language'}. ` +
-                    'Keep any mixed English words as spoken. Return ONLY the plain transcription text without quotes or commentary.',
-                },
-                {
-                  inlineData: {
-                    mimeType: cleanMime,
-                    data: base64,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            thinkingConfig: { thinkingBudget: 0 },
+    const models = [
+      'gemini-3.8-flash',
+      'gemini-flash-latest',
+      'gemini-3.7-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash',
+    ];
+
+    const contents = [
+      {
+        role: 'user',
+        parts: [
+          {
+            text:
+              `Transcribe this patient's spoken health recording verbatim in ${languageName || 'the spoken language'}. ` +
+              'Keep any mixed English words as spoken. Return ONLY the plain transcription text without quotes or commentary.',
           },
-        }),
-      });
+          {
+            inlineData: {
+              mimeType: cleanMime,
+              data: base64,
+            },
+          },
+        ],
+      },
+    ];
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = data?.error?.message || `HTTP ${res.status}`;
-        this.lastError = `Gemini (${res.status}): ${msg}`;
-        throw new Error(this.lastError);
+    try {
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        let useThinkingZero = true;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const payload = useThinkingZero
+            ? { contents, generationConfig: { thinkingConfig: { thinkingBudget: 0 } } }
+            : { contents };
+
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': this.geminiApiKey,
+            },
+            body: JSON.stringify(payload),
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = data?.error?.message || `HTTP ${res.status}`;
+            this.lastError = `Gemini ${model} (${res.status}): ${msg}`;
+
+            if (res.status === 400 && useThinkingZero && /thinking/i.test(msg)) {
+              useThinkingZero = false;
+              continue;
+            }
+            if (res.status === 404 || res.status === 429 || res.status >= 500) {
+              break; // try next model
+            }
+            throw new Error(this.lastError);
+          }
+
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const text = parts
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join(' ')
+            .trim();
+
+          if (text) {
+            this.lastError = '';
+            return text;
+          }
+
+          const reason = data?.candidates?.[0]?.finishReason || 'empty response';
+          this.lastError = `Gemini ${model}: ${reason}`;
+          break;
+        }
       }
 
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts
-        .filter((p) => !p.thought && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join(' ')
-        .trim();
-
-      if (!text) {
-        const reason = data?.candidates?.[0]?.finishReason || 'empty response';
-        this.lastError = `Gemini: ${reason}`;
-      }
-      return text;
+      if (this.lastError) throw new Error(this.lastError);
+      return '';
     } catch (err) {
       if (!this.lastError) this.lastError = `Gemini: ${err.message}`;
       console.warn('Gemini STT failed:', this.lastError);

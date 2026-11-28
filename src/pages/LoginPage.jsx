@@ -308,7 +308,7 @@ export default function LoginPage() {
               type="password"
               className="form-input"
               style={{ fontSize: '0.8rem', padding: '10px', marginBottom: 8 }}
-              placeholder="Gemini API Key (AIza...)"
+              placeholder="Gemini API Key (AQ... or AIza...)"
               value={geminiKeyInput}
               onChange={(e) => setGeminiKeyInput(e.target.value)}
             />
