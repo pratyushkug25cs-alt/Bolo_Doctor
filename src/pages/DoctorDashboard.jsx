@@ -15,10 +15,18 @@ export default function DoctorDashboard() {
     language, setScreen, reports, currentUser,
     activeReport, setActiveReport,
     updateReportNote, updateReportStatus,
+    cloudEnabled, refreshReports,
   } = useApp();
 
   const labels = t(language || 'en');
   const [tab, setTab] = useState('pending'); // 'pending' | 'prescribed' | 'all'
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await refreshReports();
+    setTimeout(() => setRefreshing(false), 400);
+  };
 
   const filteredReports = useMemo(() => {
     if (tab === 'pending') return reports.filter(r => r.status === 'pending');
@@ -54,8 +62,22 @@ export default function DoctorDashboard() {
         <button className="back-btn" onClick={() => setScreen('home')}>
           ← {labels.home}
         </button>
-        <span className="step-label">{labels.doctorDashboard}</span>
+        {cloudEnabled ? (
+          <button className="refresh-btn" onClick={handleRefresh} disabled={refreshing}>
+            {refreshing ? '⏳' : '🔄'} {language === 'hi' ? 'रिफ्रेश' : 'Refresh'}
+          </button>
+        ) : (
+          <span className="step-label">{labels.doctorDashboard}</span>
+        )}
       </div>
+
+      {!cloudEnabled && (
+        <div className="sync-warning-banner">
+          ⚠️ {language === 'hi'
+            ? 'लोकल मोड: दूसरे फ़ोन की रिपोर्ट देखने के लिए लॉगिन पेज पर Firebase URL जोड़ें।'
+            : 'Local mode: Add Firebase DB URL on the Login screen to receive reports from other phones.'}
+        </div>
+      )}
 
       <h2 className="page-heading">📋 {labels.patientReports}</h2>
 
@@ -205,21 +227,25 @@ function ReportDetail({ report, labels, lang, doctorName, onBack, onUpdateNote, 
           <div key={i} className="summary-card medical-card">
             <h3 className="card-title">{sec.icon} {sec.label}</h3>
             <p className="card-body">{sec.value}</p>
-            {audioUrl ? (
-              <div className="audio-player-inline">
+            {audioUrl && (
+              <div className="original-audio-box">
+                <span className="original-audio-label">
+                  🎙️ {labels.listenOriginalVoice || "Patient's Original Voice"}
+                </span>
                 <audio controls src={audioUrl} className="audio-el" />
-                <span className="audio-label">{labels.listenAudio}</span>
               </div>
-            ) : sec.value && sec.value !== '—' ? (
+            )}
+            {sec.value && sec.value !== '—' && (
               <button
                 type="button"
-                className="edit-btn"
-                style={{ marginTop: 10, padding: '10px 16px', fontSize: '0.85rem' }}
+                className="ai-read-btn"
                 onClick={() => handleSpeakSection(sec.value, i)}
               >
-                {playingIdx === i ? `⏹️ ${labels.stopAudio}` : `🔊 ${labels.listenAudio}`}
+                {playingIdx === i
+                  ? `⏹️ ${labels.stopAudio}`
+                  : `🔊 ${labels.listenAiVoice || 'Read Text Aloud (AI)'}`}
               </button>
-            ) : null}
+            )}
           </div>
         );
       })}

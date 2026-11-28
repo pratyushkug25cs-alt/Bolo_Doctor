@@ -50,7 +50,7 @@ function VoiceFillButton({ onResult, speechCode, label }) {
 }
 
 export default function LoginPage() {
-  const { login, register } = useApp();
+  const { login, register, cloudUrl, cloudEnabled, updateCloudUrl } = useApp();
 
   const [role, setRole] = useState('patient');   // 'patient' | 'doctor'
   const [mode, setMode] = useState('login');     // 'login'   | 'register'
@@ -63,27 +63,55 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  /* cloud sync setup */
+  const [showSyncBox, setShowSyncBox] = useState(false);
+  const [syncInput, setSyncInput] = useState(cloudUrl || '');
+  const [syncMsg, setSyncMsg] = useState('');
 
   const labels = t(lang);
   const speechCode = LANGUAGES.find(l => l.code === lang)?.speechCode || 'hi-IN';
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
-    const res = login(phone.trim(), password, role);
+    setSubmitting(true);
+    const res = await login(phone.trim(), password, role);
+    setSubmitting(false);
     if (!res.success) setError(role === 'patient'
       ? 'गलत फ़ोन नंबर या पासवर्ड / Wrong phone or password'
       : 'Invalid phone or password');
   };
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
     if (!name.trim() || !phone.trim() || !password.trim()) {
       setError('Please fill all fields / कृपया सभी जानकारी भरें');
       return;
     }
-    register(name.trim(), phone.trim(), password, role, lang);
+    setSubmitting(true);
+    await register(name.trim(), phone.trim(), password, role, lang);
+    setSubmitting(false);
+  };
+
+  const handleSaveSync = () => {
+    const saved = updateCloudUrl(syncInput);
+    if (saved) {
+      setSyncMsg(lang === 'hi' ? '✅ क्लाउड सिंक चालू हो गया!' : '✅ Cloud sync enabled!');
+    } else {
+      setSyncMsg(lang === 'hi'
+        ? '⚠️ कृपया https:// से शुरू होने वाला सही Firebase URL डालें'
+        : '⚠️ Enter a valid https:// Firebase RTDB URL');
+    }
+  };
+
+  const handleCopySyncLink = () => {
+    if (!cloudUrl) return;
+    const url = `${window.location.origin}${window.location.pathname}?db=${encodeURIComponent(cloudUrl)}`;
+    navigator.clipboard?.writeText(url);
+    setSyncMsg(lang === 'hi' ? '📋 दूसरे फ़ोन के लिए लिंक कॉपी हो गया!' : '📋 Sync link copied for other phone!');
   };
 
   /* ── Clean digits from voice (e.g. "nine eight seven six" → numbers) ── */
@@ -218,13 +246,59 @@ export default function LoginPage() {
 
         {error && <p className="login-error">⚠️ {error}</p>}
 
-        <button type="submit" className="next-btn" style={{ marginTop: 16 }}>
-          {mode === 'login'
-            ? (lang === 'hi' ? 'लॉगिन करें' : 'Login')
-            : (lang === 'hi' ? 'रजिस्टर करें' : 'Register')
+        <button type="submit" className="next-btn" style={{ marginTop: 16 }} disabled={submitting}>
+          {submitting
+            ? (lang === 'hi' ? 'प्रतीक्षा करें...' : 'Please wait...')
+            : mode === 'login'
+              ? (lang === 'hi' ? 'लॉगिन करें' : 'Login')
+              : (lang === 'hi' ? 'रजिस्टर करें' : 'Register')
           }
         </button>
       </form>
+
+      {/* ── Cloud Sync Status & Setup ── */}
+      <div className="sync-banner-wrap">
+        <button
+          type="button"
+          className="sync-toggle-btn"
+          onClick={() => setShowSyncBox(s => !s)}
+        >
+          {cloudEnabled
+            ? `☁️ ${labels.cloudSynced || 'Cloud Sync Active'}`
+            : `💾 ${labels.localOnlyMode || 'Local Mode (Setup Cross-Phone Sync)'}`} ▾
+        </button>
+
+        {showSyncBox && (
+          <div className="sync-config-box">
+            <p className="sync-help">
+              {lang === 'hi'
+                ? 'अलग-अलग फ़ोन पर डेटा सिंक करने के लिए Firebase Realtime Database URL डालें:'
+                : 'Enter a Firebase Realtime Database URL to sync patients & doctors across different phones:'}
+            </p>
+            <input
+              type="url"
+              className="form-input"
+              style={{ fontSize: '0.85rem', padding: '12px' }}
+              placeholder="https://your-project-default-rtdb.firebaseio.com"
+              value={syncInput}
+              onChange={(e) => setSyncInput(e.target.value)}
+            />
+            <div className="sync-btn-row">
+              <button type="button" className="edit-btn" style={{ padding: '10px', fontSize: '0.85rem' }}
+                onClick={handleSaveSync}>
+                {lang === 'hi' ? 'सेव करें' : 'Save URL'}
+              </button>
+              {cloudEnabled && (
+                <button type="button" className="edit-btn" style={{ padding: '10px', fontSize: '0.85rem' }}
+                  onClick={handleCopySyncLink}>
+                  🔗 {lang === 'hi' ? 'लिंक कॉपी करें' : 'Copy Sync Link'}
+                </button>
+              )}
+            </div>
+            {syncMsg && <p className="sync-msg">{syncMsg}</p>}
+          </div>
+        )}
+      </div>
 
       {/* ── Demo credentials hint ── */}
       <div className="demo-hint">

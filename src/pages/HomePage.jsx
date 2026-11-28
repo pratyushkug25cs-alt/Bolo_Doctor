@@ -10,7 +10,7 @@ import { loadVoices } from '../utils/bhasiniApi';
 export default function HomePage() {
   const {
     language, setLanguage, setScreen,
-    currentUser, logout,
+    currentUser, logout, cloudEnabled,
   } = useApp();
 
   const labels = t(language || 'hi');
@@ -115,7 +115,11 @@ export default function HomePage() {
             {import.meta.env.VITE_BHASINI_USER_ID &&
              import.meta.env.VITE_BHASINI_USER_ID !== 'your_user_id_here'
               ? '✅ Bhasini API connected'
-              : '🔄 Using Browser Speech API'}
+              : '🔄 Browser Speech API'}
+            {' · '}
+            {cloudEnabled
+              ? `☁️ ${labels.cloudSynced || 'Cloud Sync Active'}`
+              : `💾 ${labels.localOnlyMode || 'Local Mode'}`}
           </div>
 
           {/* My Records */}

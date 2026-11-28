@@ -15,6 +15,26 @@ function isMobileBrowser() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
+function pickAudioMimeType() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 function questionLabel(labels, key) {
   const map = {
     problem:   labels.questionProblem,
@@ -60,6 +80,7 @@ export default function PatientFlow() {
   /* ── Step management ── */
   const [step, setStep] = useState(0); // 0 = patient info, 1-4 = questions
   const [isRecording, setIsRecording] = useState(false);
+  const [isVoiceNoteRecording, setIsVoiceNoteRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -99,6 +120,7 @@ export default function PatientFlow() {
   useEffect(() => {
     hasSpokenRef.current = false;
     setSpeechError('');
+    setIsVoiceNoteRecording(false);
   }, [step]);
 
   /* Cleanup mic/TTS on unmount */
@@ -127,7 +149,40 @@ export default function PatientFlow() {
     rec.start();
   }, [speechCode, language]);
 
-  /* ── Start recording ── */
+  /* ── Helper: start MediaRecorder cleanly ── */
+  const beginMediaRecording = useCallback(async (questionKey) => {
+    audioChunksRef.current = [];
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeType = pickAudioMimeType();
+    const options = mimeType
+      ? { mimeType, audioBitsPerSecond: 24000 }
+      : { audioBitsPerSecond: 24000 };
+    const recorder = new MediaRecorder(stream, options);
+    mediaRecorderRef.current = recorder;
+
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) audioChunksRef.current.push(e.data);
+    };
+
+    recorder.onstop = async () => {
+      try {
+        const blobType = mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: blobType });
+        if (blob.size > 0) {
+          const dataUrl = await blobToDataUrl(blob);
+          saveAudioUrl(questionKey, dataUrl);
+        }
+      } catch (err) {
+        console.warn('Audio conversion failed:', err);
+      } finally {
+        stream.getTracks().forEach((tr) => tr.stop());
+      }
+    };
+
+    recorder.start();
+  }, [saveAudioUrl]);
+
+  /* ── Start Speech-to-Text recording ── */
   const startRecording = useCallback(async () => {
     /* Stop any AI voice playback first so Android releases audio focus */
     window.speechSynthesis?.cancel();
@@ -139,28 +194,20 @@ export default function PatientFlow() {
 
     const recognition = createRecognition(speechCode);
     const mobile = isMobileBrowser();
+    const questionKey = QUESTION_KEYS[step - 1];
 
     /* On mobile, opening getUserMedia locks the mic in Chrome and blocks
        Google Speech Recognition ("Chrome is recording"). Only capture
-       MediaRecorder audio when Bhasini ASR is used or on desktop. */
+       MediaRecorder audio simultaneously on desktop or when Bhasini ASR is used. */
     if (!recognition || bhasini.isConfigured || !mobile) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
-        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-        mediaRecorderRef.current = recorder;
-        recorder.ondataavailable = (e) => {
-          if (e.data.size > 0) audioChunksRef.current.push(e.data);
-        };
-        recorder.start();
+        await beginMediaRecording(questionKey);
       } catch (err) {
         console.warn('MediaRecorder not available:', err);
       }
     }
 
     if (recognition) {
-      /* On mobile Android Chrome, continuous=false is far more reliable and
-         avoids repeated phrase duplication; desktop supports continuous=true */
       recognition.continuous = !mobile;
       recognitionRef.current = recognition;
       recognition.onresult = (event) => {
@@ -210,9 +257,9 @@ export default function PatientFlow() {
         : 'Speech recognition is not supported in this browser. Please type below.');
       setIsRecording(false);
     }
-  }, [speechCode, language]);
+  }, [speechCode, language, step, beginMediaRecording]);
 
-  /* ── Stop recording ── */
+  /* ── Stop Speech-to-Text recording ── */
   const stopRecording = useCallback(() => {
     setIsRecording(false);
     setIsProcessing(true);
@@ -223,25 +270,52 @@ export default function PatientFlow() {
     }
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        const questionKey = QUESTION_KEYS[step - 1];
-        saveAudioUrl(questionKey, url);
-        mediaRecorderRef.current.stream?.getTracks().forEach(t => t.stop());
-      };
       mediaRecorderRef.current.stop();
     }
 
     setTimeout(() => { setIsProcessing(false); }, 600);
-  }, [step, saveAudioUrl]);
+  }, []);
+
+  /* ── Dedicated Original Voice Recording (avoids mobile Chrome lock conflict) ── */
+  const startVoiceNoteRecording = useCallback(async () => {
+    window.speechSynthesis?.cancel();
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      recognitionRef.current = null;
+    }
+    setIsRecording(false);
+    setIsSpeaking(false);
+    setSpeechError('');
+
+    const questionKey = QUESTION_KEYS[step - 1];
+    try {
+      await beginMediaRecording(questionKey);
+      setIsVoiceNoteRecording(true);
+    } catch (err) {
+      console.warn('Voice note recording failed:', err);
+      setSpeechError(language === 'hi'
+        ? 'असली आवाज़ रिकॉर्ड नहीं हो सकी। कृपया माइक्रोफोन अनुमति जांचें।'
+        : 'Could not record original audio. Please check microphone permission.');
+      setIsVoiceNoteRecording(false);
+    }
+  }, [step, beginMediaRecording, language]);
+
+  const stopVoiceNoteRecording = useCallback(() => {
+    setIsVoiceNoteRecording(false);
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  }, []);
 
   /* ── Save & advance ── */
   const handleNext = () => {
     if (step === 0) { setStep(1); return; }
 
     const questionKey = QUESTION_KEYS[step - 1];
-    const finalText = transcript.trim() || typedText.trim();
+    const finalText =
+      transcript.trim() ||
+      typedText.trim() ||
+      (audioUrls?.[questionKey] ? `(${labels.originalVoiceSaved || 'Voice recording'})` : '');
     updateResponse(questionKey, finalText);
     setTranscript('');
     setTypedText('');
@@ -308,6 +382,7 @@ export default function PatientFlow() {
 
   /* ─────── RENDER: Question screens (steps 1-4) ─────── */
   const questionKey = QUESTION_KEYS[step - 1];
+  const savedVoiceUrl = audioUrls?.[questionKey];
 
   return (
     <div className="page question-page">
@@ -329,7 +404,7 @@ export default function PatientFlow() {
       <button
         className={`record-mic-btn ${isRecording ? 'recording' : ''}`}
         onClick={isRecording ? stopRecording : startRecording}
-        disabled={isProcessing || isSpeaking}>
+        disabled={isProcessing || isSpeaking || isVoiceNoteRecording}>
         <span className="mic-icon-large">{isRecording ? '⏹️' : '🎙️'}</span>
       </button>
       <p className="mic-status">
@@ -353,8 +428,36 @@ export default function PatientFlow() {
       <textarea className="text-fallback" placeholder={labels.typeInstead}
         value={typedText} onChange={(e) => setTypedText(e.target.value)} rows={3} />
 
+      {/* ── Separate Original Voice Clip for Doctor ── */}
+      <div className="voice-note-box">
+        <button
+          type="button"
+          className={`voice-note-btn ${isVoiceNoteRecording ? 'recording' : ''}`}
+          onClick={isVoiceNoteRecording ? stopVoiceNoteRecording : startVoiceNoteRecording}
+          disabled={isRecording || isProcessing || isSpeaking}
+        >
+          {isVoiceNoteRecording
+            ? `⏹️ ${labels.stopVoiceNote || 'Stop voice recording'}`
+            : savedVoiceUrl
+              ? `🎙️ ${labels.reRecordVoice || 'Re-record original voice'}`
+              : `🎙️ ${labels.recordOriginalVoice || 'Record original voice for doctor'}`}
+        </button>
+
+        {savedVoiceUrl && !isVoiceNoteRecording && (
+          <div className="audio-player-inline" style={{ marginTop: 10, justifyContent: 'center', flexDirection: 'column' }}>
+            <span className="voice-saved-tag">✅ {labels.originalVoiceSaved || 'Original voice saved'}</span>
+            <audio controls src={savedVoiceUrl} className="audio-el" />
+          </div>
+        )}
+      </div>
+
       <button className="next-btn" onClick={handleNext}
-        disabled={isRecording || isProcessing || (!transcript.trim() && !typedText.trim())}>
+        disabled={
+          isRecording ||
+          isVoiceNoteRecording ||
+          isProcessing ||
+          (!transcript.trim() && !typedText.trim() && !savedVoiceUrl)
+        }>
         {step < 4 ? `${labels.next} →` : `${labels.reviewSummary} →`}
       </button>
     </div>

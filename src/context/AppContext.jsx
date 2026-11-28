@@ -1,9 +1,20 @@
 /* ─────────────────────────────────────────────
-   AppContext.jsx — Global state with auth +
-   localStorage persistence for Bolo Doctor
+   AppContext.jsx — Global state with auth,
+   localStorage fallback & Firebase RTDB sync
    ───────────────────────────────────────────── */
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import {
+  initFirebaseUrlFromQuery,
+  getFirebaseUrl,
+  setFirebaseUrl,
+  fetchCloudUsers,
+  pushCloudUser,
+  fetchCloudReports,
+  pushCloudReport,
+  patchCloudReport,
+  subscribeCloudReports,
+} from '../utils/firebaseSync';
 
 const AppContext = createContext(null);
 
@@ -15,7 +26,11 @@ function loadJSON(key, fallback) {
   } catch { return fallback; }
 }
 function saveJSON(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) {
+    console.warn('localStorage save warning:', err.message);
+  }
 }
 
 /* ── Demo seed users ── */
@@ -41,6 +56,10 @@ const SEED_USERS = {
 };
 
 export function AppProvider({ children }) {
+  /* ── Cloud Sync URL ── */
+  const [cloudUrl, setCloudUrlState] = useState(() => initFirebaseUrlFromQuery());
+  const cloudEnabled = !!cloudUrl;
+
   /* ── Auth ── */
   const [users, setUsers] = useState(() => {
     const stored = loadJSON('bolo_users', {});
@@ -71,10 +90,10 @@ export function AppProvider({ children }) {
     problem: '', symptoms: '', medicines: '', duration: '',
   });
 
-  /* ── Audio blobs per question (session-only, can't persist blobs) ── */
+  /* ── Persistent base64 audio data URLs per question ── */
   const [audioUrls, setAudioUrls] = useState({});
 
-  /* ── Reports (persisted in localStorage) ── */
+  /* ── Reports (synced via Firebase + localStorage) ── */
   const [reports, setReports] = useState(() => loadJSON('bolo_reports', []));
 
   /* ── Currently viewed report (doctor side) ── */
@@ -84,9 +103,42 @@ export function AppProvider({ children }) {
   useEffect(() => { saveJSON('bolo_users', users); }, [users]);
   useEffect(() => { saveJSON('bolo_reports', reports); }, [reports]);
 
+  /* ── Sync users & real-time reports from Firebase when configured ── */
+  useEffect(() => {
+    if (!cloudUrl) return;
+
+    fetchCloudUsers().then((cloudUsers) => {
+      if (cloudUsers) {
+        setUsers(prev => ({ ...SEED_USERS, ...prev, ...cloudUsers }));
+      }
+    });
+
+    const unsubscribe = subscribeCloudReports((cloudList) => {
+      setReports(cloudList);
+      setActiveReport(prev => {
+        if (!prev) return null;
+        return cloudList.find(r => r.id === prev.id) || prev;
+      });
+    });
+
+    return unsubscribe;
+  }, [cloudUrl]);
+
+  const updateCloudUrl = useCallback((url) => {
+    const saved = setFirebaseUrl(url);
+    setCloudUrlState(saved || getFirebaseUrl());
+    return saved;
+  }, []);
+
+  const refreshReports = useCallback(async () => {
+    if (!cloudUrl) return;
+    const cloudList = await fetchCloudReports();
+    if (Array.isArray(cloudList)) setReports(cloudList);
+  }, [cloudUrl]);
+
   /* ══════════════ AUTH FUNCTIONS ══════════════ */
 
-  const register = useCallback((name, phone, password, role, lang) => {
+  const register = useCallback(async (name, phone, password, role, lang) => {
     const id = `${role}-${Date.now()}`;
     const newUser = { id, name, nameEn: name, phone, password, role, language: lang || 'en' };
     if (role === 'doctor') newUser.specialization = 'General';
@@ -99,11 +151,20 @@ export function AppProvider({ children }) {
     localStorage.setItem('bolo_current_user', id);
     setLanguage(lang || 'en');
     setScreen('home');
+    await pushCloudUser(newUser);
     return { success: true };
   }, []);
 
-  const login = useCallback((phone, password, role) => {
-    const user = Object.values(users).find(
+  const login = useCallback(async (phone, password, role) => {
+    let pool = users;
+    if (cloudUrl) {
+      const cloudUsers = await fetchCloudUsers();
+      if (cloudUsers) {
+        pool = { ...SEED_USERS, ...users, ...cloudUsers };
+        setUsers(pool);
+      }
+    }
+    const user = Object.values(pool).find(
       u => u.phone === phone && u.password === password && u.role === role
     );
     if (!user) return { success: false, error: 'Invalid credentials' };
@@ -112,14 +173,21 @@ export function AppProvider({ children }) {
     if (user.language) setLanguage(user.language);
     setScreen('home');
     return { success: true };
-  }, [users]);
+  }, [users, cloudUrl]);
+
+  const resetPatientFlow = useCallback(() => {
+    setPatientInfo({ name: '', phone: '' });
+    setResponses({ problem: '', symptoms: '', medicines: '', duration: '' });
+    setAudioUrls({});
+  }, []);
 
   const logout = useCallback(() => {
     setCurrentUser(null);
     localStorage.removeItem('bolo_current_user');
+    setActiveReport(null);
     setScreen('login');
     resetPatientFlow();
-  }, []);
+  }, [resetPatientFlow]);
 
   /* ══════════════ DATA FUNCTIONS ══════════════ */
 
@@ -131,15 +199,16 @@ export function AppProvider({ children }) {
     setAudioUrls(prev => ({ ...prev, [key]: url }));
   }, []);
 
-  const addReport = useCallback((report) => {
+  const addReport = useCallback(async (report) => {
     setReports(prev => {
-      const updated = [report, ...prev];
+      const updated = [report, ...prev.filter(r => r.id !== report.id)];
       saveJSON('bolo_reports', updated);
       return updated;
     });
+    await pushCloudReport(report);
   }, []);
 
-  const updateReportStatus = useCallback((reportId, status) => {
+  const updateReportStatus = useCallback(async (reportId, status) => {
     setReports(prev => {
       const updated = prev.map(r =>
         r.id === reportId ? { ...r, status } : r
@@ -147,9 +216,10 @@ export function AppProvider({ children }) {
       saveJSON('bolo_reports', updated);
       return updated;
     });
+    await patchCloudReport(reportId, { status });
   }, []);
 
-  const updateReportNote = useCallback((reportId, note) => {
+  const updateReportNote = useCallback(async (reportId, note) => {
     setReports(prev => {
       const updated = prev.map(r =>
         r.id === reportId
@@ -159,18 +229,16 @@ export function AppProvider({ children }) {
       saveJSON('bolo_reports', updated);
       return updated;
     });
-  }, []);
-
-  const resetPatientFlow = useCallback(() => {
-    setPatientInfo({ name: '', phone: '' });
-    setResponses({ problem: '', symptoms: '', medicines: '', duration: '' });
-    setAudioUrls({});
+    await patchCloudReport(reportId, { doctorNote: note, status: 'prescribed' });
   }, []);
 
   /* ── Filtered getters ── */
   const getPatientReports = useCallback((patientId) => {
-    return reports.filter(r => r.patientId === patientId);
-  }, [reports]);
+    return reports.filter(
+      r => r.patientId === patientId ||
+        (currentUser?.phone && r.patientPhone === currentUser.phone)
+    );
+  }, [reports, currentUser]);
 
   const getPendingReports = useCallback(() => {
     return reports.filter(r => r.status === 'pending');
@@ -183,6 +251,8 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider
       value={{
+        /* Cloud sync */
+        cloudUrl, cloudEnabled, updateCloudUrl, refreshReports,
         /* Auth */
         currentUser, users,
         login, register, logout,

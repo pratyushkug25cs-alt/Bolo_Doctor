@@ -766,9 +766,135 @@ export const TRANSLATIONS = {
   },
 };
 
+/* Extra keys for original voice recording & cloud sync across all 12 languages */
+const EXTRA_TRANSLATIONS = {
+  hi: {
+    recordOriginalVoice: 'डॉक्टर के लिए अपनी असली आवाज़ रिकॉर्ड करें',
+    stopVoiceNote: 'आवाज़ रिकॉर्डिंग रोकें',
+    originalVoiceSaved: 'असली आवाज़ रिकॉर्ड हो गई',
+    reRecordVoice: 'दोबारा असली आवाज़ रिकॉर्ड करें',
+    cloudSynced: 'क्लाउड सिंक चालू है',
+    localOnlyMode: 'लोकल मोड (सिंक सेट करें)',
+    listenOriginalVoice: 'मरीज़ की असली आवाज़ सुनें',
+    listenAiVoice: 'लिखा हुआ सुनें (AI आवाज़)',
+  },
+  en: {
+    recordOriginalVoice: 'Record original voice for doctor',
+    stopVoiceNote: 'Stop voice recording',
+    originalVoiceSaved: 'Original voice saved',
+    reRecordVoice: 'Re-record original voice',
+    cloudSynced: 'Cloud Sync Active',
+    localOnlyMode: 'Local Mode (Setup Sync)',
+    listenOriginalVoice: "Patient's Original Voice",
+    listenAiVoice: 'Read Text Aloud (AI)',
+  },
+  ta: {
+    recordOriginalVoice: 'மருத்துவருக்கு உங்கள் அசல் குரலைப் பதிவு செய்க',
+    stopVoiceNote: 'குரல் பதிவை நிறுத்து',
+    originalVoiceSaved: 'அசல் குரல் சேமிக்கப்பட்டது',
+    reRecordVoice: 'மீண்டும் குரல் பதிவு செய்க',
+    cloudSynced: 'கிளவுட் ஒத்திசைவு செயல்பாட்டில்',
+    localOnlyMode: 'உள்ளூர் முறை (ஒத்திசைவு அமை)',
+    listenOriginalVoice: 'நோயாளியின் அசல் குரல்',
+    listenAiVoice: 'உரையை ஒலியாகக் கேள் (AI)',
+  },
+  te: {
+    recordOriginalVoice: 'డాక్టర్ కోసం మీ అసలు గొంతును రికార్డ్ చేయండి',
+    stopVoiceNote: 'వాయిస్ రికార్డింగ్ ఆపండి',
+    originalVoiceSaved: 'అసలు వాయిస్ సేవ్ అయింది',
+    reRecordVoice: 'మళ్ళీ వాయిస్ రికార్డ్ చేయండి',
+    cloudSynced: 'క్లౌడ్ సింక్ ఆన్‌లో ఉంది',
+    localOnlyMode: 'లోకల్ మోడ్ (సింక్ సెట్ చేయండి)',
+    listenOriginalVoice: 'రోగి అసలు గొంతు',
+    listenAiVoice: 'రాసినది వినండి (AI)',
+  },
+  bn: {
+    recordOriginalVoice: 'ডক্টরের জন্য আপনার আসল কণ্ঠ রেকর্ড করুন',
+    stopVoiceNote: 'ভয়েস রেকর্ডিং বন্ধ করুন',
+    originalVoiceSaved: 'আসল কণ্ঠ সেভ হয়েছে',
+    reRecordVoice: 'আবার কণ্ঠ রেকর্ড করুন',
+    cloudSynced: 'ক্লাউড সিঙ্ক চালু আছে',
+    localOnlyMode: 'লোকাল মোড (সিঙ্ক সেট করুন)',
+    listenOriginalVoice: 'রোগীর আসল কণ্ঠ',
+    listenAiVoice: 'লেখা শুনুন (AI)',
+  },
+  mr: {
+    recordOriginalVoice: 'डॉक्टरांसाठी तुमचा खरा आवाज रेकॉर्ड करा',
+    stopVoiceNote: 'आवाज रेकॉर्डिंग थांबवा',
+    originalVoiceSaved: 'खरा आवाज सेव्ह झाला',
+    reRecordVoice: 'पुन्हा आवाज रेकॉर्ड करा',
+    cloudSynced: 'क्लाउड सिंक सुरू आहे',
+    localOnlyMode: 'लोकल मोड (सिंक सेट करा)',
+    listenOriginalVoice: 'रुग्णाचा खरा आवाज',
+    listenAiVoice: 'मजकूर ऐका (AI)',
+  },
+  gu: {
+    recordOriginalVoice: 'ડૉક્ટર માટે તમારો અસલ અવાજ રેકોર્ડ કરો',
+    stopVoiceNote: 'અવાજ રેકોર્ડિંગ બંધ કરો',
+    originalVoiceSaved: 'અસલ અવાજ સેવ થયો',
+    reRecordVoice: 'ફરીથી અવાજ રેકોર્ડ કરો',
+    cloudSynced: 'ક્લાઉડ સિંક ચાલુ છે',
+    localOnlyMode: 'લોકલ મોડ (સિંક સેટ કરો)',
+    listenOriginalVoice: 'દર્દીનો અસલ અવાજ',
+    listenAiVoice: 'લખેલું સાંભળો (AI)',
+  },
+  kn: {
+    recordOriginalVoice: 'ವೈದ್ಯರಿಗಾಗಿ ನಿಮ್ಮ ನಿಜವಾದ ಧ್ವನಿಯನ್ನು ರೆಕಾರ್ಡ್ ಮಾಡಿ',
+    stopVoiceNote: 'ಧ್ವನಿ ರೆಕಾರ್ಡಿಂಗ್ ನಿಲ್ಲಿಸಿ',
+    originalVoiceSaved: 'ನಿಜವಾದ ಧ್ವನಿ ಉಳಿಸಲಾಗಿದೆ',
+    reRecordVoice: 'ಮತ್ತೆ ಧ್ವನಿ ರೆಕಾರ್ಡ್ ಮಾಡಿ',
+    cloudSynced: 'ಕ್ಲೌಡ್ ಸಿಂಕ್ ಸಕ್ರಿಯವಾಗಿದೆ',
+    localOnlyMode: 'ಲೋಕಲ್ ಮೋಡ್ (ಸಿಂಕ್ ಹೊಂದಿಸಿ)',
+    listenOriginalVoice: 'ರೋಗಿಯ ನಿಜವಾದ ಧ್ವನಿ',
+    listenAiVoice: 'ಪಠ್ಯವನ್ನು ಕೇಳಿ (AI)',
+  },
+  ml: {
+    recordOriginalVoice: 'ഡോക്ടർക്കായി നിങ്ങളുടെ യഥാർത്ഥ ശബ്ദം റെക്കോർഡ് ചെയ്യൂ',
+    stopVoiceNote: 'വോയ്‌സ് റെക്കോർഡിംഗ് നിർത്തൂ',
+    originalVoiceSaved: 'യഥാർത്ഥ ശബ്ദം സേവ് ചെയ്തു',
+    reRecordVoice: 'വീണ്ടും ശബ്ദം റെക്കോർഡ് ചെയ്യൂ',
+    cloudSynced: 'ക്ലൗഡ് സിങ്ക് സജീവമാണ്',
+    localOnlyMode: 'ലോക്കൽ മോഡ് (സിങ്ക് സജ്ജീകരിക്കൂ)',
+    listenOriginalVoice: 'രോഗിയുടെ യഥാർത്ഥ ശബ്ദം',
+    listenAiVoice: 'വാചകം കേൾക്കൂ (AI)',
+  },
+  pa: {
+    recordOriginalVoice: 'ਡਾਕਟਰ ਲਈ ਆਪਣੀ ਅਸਲੀ ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰੋ',
+    stopVoiceNote: 'ਆਵਾਜ਼ ਰਿਕਾਰਡਿੰਗ ਰੋਕੋ',
+    originalVoiceSaved: 'ਅਸਲੀ ਆਵਾਜ਼ ਸੇਵ ਹੋ ਗਈ',
+    reRecordVoice: 'ਦੁਬਾਰਾ ਆਵਾਜ਼ ਰਿਕਾਰਡ ਕਰੋ',
+    cloudSynced: 'ਕਲਾਊਡ ਸਿੰਕ ਚਾਲੂ ਹੈ',
+    localOnlyMode: 'ਲੋਕਲ ਮੋਡ (ਸਿੰਕ ਸੈੱਟ ਕਰੋ)',
+    listenOriginalVoice: 'ਮਰੀਜ਼ ਦੀ ਅਸਲੀ ਆਵਾਜ਼',
+    listenAiVoice: 'ਲਿਖਿਆ ਸੁਣੋ (AI)',
+  },
+  or: {
+    recordOriginalVoice: 'ଡାକ୍ତରଙ୍କ ପାଇଁ ଆପଣଙ୍କ ଅସଲି ସ୍ୱର ରେକର୍ଡ କରନ୍ତୁ',
+    stopVoiceNote: 'ସ୍ୱର ରେକର୍ଡିଂ ବନ୍ଦ କରନ୍ତୁ',
+    originalVoiceSaved: 'ଅସଲି ସ୍ୱର ସେଭ୍ ହୋଇଛି',
+    reRecordVoice: 'ପୁଣି ସ୍ୱର ରେକର୍ଡ କରନ୍ତୁ',
+    cloudSynced: 'କ୍ଲାଉଡ୍ ସିଙ୍କ ଚାଲୁ ଅଛି',
+    localOnlyMode: 'ଲୋକାଲ୍ ମୋଡ୍ (ସିଙ୍କ ସେଟ୍ କରନ୍ତୁ)',
+    listenOriginalVoice: 'ରୋଗୀଙ୍କ ଅସଲି ସ୍ୱର',
+    listenAiVoice: 'ଲେଖା ଶୁଣନ୍ତୁ (AI)',
+  },
+  as: {
+    recordOriginalVoice: 'ডাক্তৰৰ বাবে আপোনাৰ আচল মাত ৰেকৰ্ড কৰক',
+    stopVoiceNote: 'ভইচ ৰেকৰ্ডিং বন্ধ কৰক',
+    originalVoiceSaved: 'আচল মাত ছেভ হ\'ল',
+    reRecordVoice: 'পুনৰ মাত ৰেকৰ্ড কৰক',
+    cloudSynced: 'ক্লাউড চিংক সক্ৰিয়',
+    localOnlyMode: 'লোকেল মোড (চিংক ছেট কৰক)',
+    listenOriginalVoice: 'ৰোগীৰ আচল মাত',
+    listenAiVoice: 'লিখা শুনক (AI)',
+  },
+};
+
 /* Helper: get translations for a language code, fallback to Hindi then English */
 export function t(langCode) {
-  return TRANSLATIONS[langCode] || TRANSLATIONS['hi'] || TRANSLATIONS['en'];
+  const base = TRANSLATIONS[langCode] || TRANSLATIONS['hi'] || TRANSLATIONS['en'];
+  const extra = EXTRA_TRANSLATIONS[langCode] || EXTRA_TRANSLATIONS['en'];
+  return { ...extra, ...base };
 }
 
 /* Helper: get language object by code */
