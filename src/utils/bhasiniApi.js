@@ -150,18 +150,20 @@ class BhasiniService {
   /* ── Gemini Audio Transcription (supports regional + mixed languages) ── */
   async transcribeWithGemini(base64OrDataUrl, mimeType, languageName) {
     this.lastError = '';
-    if (!this.geminiApiKey || !base64OrDataUrl) return null;
+    const apiKey = this.geminiApiKey?.trim();
+    if (!apiKey || !base64OrDataUrl) return null;
     const base64 = base64OrDataUrl.includes(',')
       ? base64OrDataUrl.split(',')[1]
       : base64OrDataUrl;
     const cleanMime = (mimeType || 'audio/wav').split(';')[0];
 
     const models = [
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
       'gemini-3.8-flash',
-      'gemini-flash-latest',
-      'gemini-3.7-flash',
       'gemini-3.1-flash-lite',
-      'gemini-2.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-flash-latest',
     ];
 
     const contents = [
@@ -171,7 +173,7 @@ class BhasiniService {
           {
             text:
               `Transcribe this patient's spoken health recording verbatim in ${languageName || 'the spoken language'}. ` +
-              'Keep any mixed English words as spoken. Return ONLY the plain transcription text without quotes or commentary.',
+              'Keep any mixed English words as spoken. If there is only silence or noise with no words, return an empty string. Return ONLY the plain transcription text without quotes or commentary.',
           },
           {
             inlineData: {
@@ -183,6 +185,7 @@ class BhasiniService {
       },
     ];
 
+    let firstError = '';
     try {
       for (const model of models) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -193,28 +196,42 @@ class BhasiniService {
             ? { contents, generationConfig: { thinkingConfig: { thinkingBudget: 0 } } }
             : { contents };
 
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': this.geminiApiKey,
-            },
-            body: JSON.stringify(payload),
-          });
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12000);
+          let res;
+          try {
+            res = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+          } catch (netErr) {
+            const msg = netErr?.name === 'AbortError' ? 'timeout' : netErr.message;
+            if (!firstError) firstError = `Gemini ${model}: ${msg}`;
+            break; // try next model
+          } finally {
+            clearTimeout(timer);
+          }
 
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
             const msg = data?.error?.message || `HTTP ${res.status}`;
-            this.lastError = `Gemini ${model} (${res.status}): ${msg}`;
+            const errStr = `Gemini ${model} (${res.status}): ${msg}`;
 
-            if (res.status === 400 && useThinkingZero && /thinking/i.test(msg)) {
+            if (res.status === 400 && useThinkingZero) {
               useThinkingZero = false;
               continue;
             }
-            if (res.status === 404 || res.status === 429 || res.status >= 500) {
-              break; // try next model
+            if (!firstError) firstError = errStr;
+            if (res.status === 401 || res.status === 403) {
+              this.lastError = errStr;
+              throw new Error(errStr);
             }
-            throw new Error(this.lastError);
+            break; // try next model on 404, 429, 5xx, etc.
           }
 
           const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -230,15 +247,18 @@ class BhasiniService {
           }
 
           const reason = data?.candidates?.[0]?.finishReason || 'empty response';
-          this.lastError = `Gemini ${model}: ${reason}`;
+          if (!firstError) firstError = `Gemini ${model}: ${reason}`;
           break;
         }
       }
 
-      if (this.lastError) throw new Error(this.lastError);
+      if (firstError) {
+        this.lastError = firstError;
+        throw new Error(firstError);
+      }
       return '';
     } catch (err) {
-      if (!this.lastError) this.lastError = `Gemini: ${err.message}`;
+      if (!this.lastError) this.lastError = firstError || `Gemini: ${err.message}`;
       console.warn('Gemini STT failed:', this.lastError);
       return null;
     }
