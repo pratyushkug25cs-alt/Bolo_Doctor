@@ -220,6 +220,16 @@ function ReportDetail({ report, labels, lang, doctorName, onBack, onUpdateNote, 
         ))}
       </div>
 
+      {/* ── Patient's Overall Original Voice Message (if recorded on summary) ── */}
+      {report.audioUrls?.summary && (
+        <div className="summary-card original-audio-box" style={{ marginBottom: 14 }}>
+          <span className="original-audio-label">
+            🎙️ {labels.listenOriginalVoice || "Patient's Original Voice"}
+          </span>
+          <audio controls src={report.audioUrls.summary} className="audio-el" />
+        </div>
+      )}
+
       {/* ── Medical summary ── */}
       {summary?.medical?.sections?.map((sec, i) => {
         const audioUrl = report.audioUrls?.[QUESTION_KEYS[i]];

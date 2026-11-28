@@ -8,31 +8,12 @@ import { useApp } from '../context/AppContext';
 import { t, getLanguage } from '../utils/languages';
 import { bhasini, createRecognition, speakText, loadVoices } from '../utils/bhasiniApi';
 import { processSpeechText } from '../utils/speechProcessor';
+import { createAudioSession } from '../utils/audioRecorder';
 
 const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
 function isMobileBrowser() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-}
-
-function pickAudioMimeType() {
-  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-  ];
-  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
-}
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
 }
 
 function questionLabel(labels, key) {
@@ -151,36 +132,24 @@ export default function PatientFlow() {
 
   /* ── Helper: start MediaRecorder cleanly ── */
   const beginMediaRecording = useCallback(async (questionKey) => {
-    audioChunksRef.current = [];
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = pickAudioMimeType();
-    const options = mimeType
-      ? { mimeType, audioBitsPerSecond: 24000 }
-      : { audioBitsPerSecond: 24000 };
-    const recorder = new MediaRecorder(stream, options);
+    const recorder = await createAudioSession({
+      onComplete: (dataUrl) => {
+        saveAudioUrl(questionKey, dataUrl);
+        setIsProcessing(false);
+      },
+      onError: (err) => {
+        setSpeechError(err === 'empty'
+          ? (language === 'hi'
+              ? 'ऑडियो रिकॉर्डिंग खाली रही। कृपया फिर से बोलकर रोकें।'
+              : 'Recorded audio was empty. Please tap record, speak, then tap stop.')
+          : (language === 'hi'
+              ? 'ऑडियो सेव करने में समस्या आई।'
+              : 'Failed to save recorded audio.'));
+        setIsProcessing(false);
+      },
+    });
     mediaRecorderRef.current = recorder;
-
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) audioChunksRef.current.push(e.data);
-    };
-
-    recorder.onstop = async () => {
-      try {
-        const blobType = mimeType || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: blobType });
-        if (blob.size > 0) {
-          const dataUrl = await blobToDataUrl(blob);
-          saveAudioUrl(questionKey, dataUrl);
-        }
-      } catch (err) {
-        console.warn('Audio conversion failed:', err);
-      } finally {
-        stream.getTracks().forEach((tr) => tr.stop());
-      }
-    };
-
-    recorder.start();
-  }, [saveAudioUrl]);
+  }, [saveAudioUrl, language]);
 
   /* ── Start Speech-to-Text recording ── */
   const startRecording = useCallback(async () => {
@@ -303,6 +272,7 @@ export default function PatientFlow() {
   const stopVoiceNoteRecording = useCallback(() => {
     setIsVoiceNoteRecording(false);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      setIsProcessing(true);
       mediaRecorderRef.current.stop();
     }
   }, []);
@@ -425,10 +395,7 @@ export default function PatientFlow() {
         </div>
       )}
 
-      <textarea className="text-fallback" placeholder={labels.typeInstead}
-        value={typedText} onChange={(e) => setTypedText(e.target.value)} rows={3} />
-
-      {/* ── Separate Original Voice Clip for Doctor ── */}
+      {/* ── Separate Original Voice Clip for Doctor (visible right below transcript) ── */}
       <div className="voice-note-box">
         <button
           type="button"
@@ -450,6 +417,9 @@ export default function PatientFlow() {
           </div>
         )}
       </div>
+
+      <textarea className="text-fallback" placeholder={labels.typeInstead}
+        value={typedText} onChange={(e) => setTypedText(e.target.value)} rows={3} />
 
       <button className="next-btn" onClick={handleNext}
         disabled={

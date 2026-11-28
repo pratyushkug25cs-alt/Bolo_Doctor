@@ -3,21 +3,68 @@
    the generated one-page summary (auth-aware)
    ───────────────────────────────────────────── */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { t } from '../utils/languages';
 import { generateSummary, buildReport } from '../utils/summaryGenerator';
+import { createAudioSession } from '../utils/audioRecorder';
 
 const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
 export default function SummaryPage() {
   const {
     language, setScreen, currentUser,
-    patientInfo, responses, audioUrls,
-    addReport, resetPatientFlow,
+    patientInfo, responses, audioUrls, saveAudioUrl,
+    addReport,
   } = useApp();
 
   const labels = t(language);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [savingVoice, setSavingVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const recorderRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try { recorderRef.current.stop(); } catch {}
+      }
+    };
+  }, []);
+
+  const toggleSummaryVoice = async () => {
+    setVoiceError('');
+    if (isRecordingVoice) {
+      setIsRecordingVoice(false);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        setSavingVoice(true);
+        recorderRef.current.stop();
+      }
+      return;
+    }
+
+    window.speechSynthesis?.cancel();
+    try {
+      const recorder = await createAudioSession({
+        onComplete: (dataUrl) => {
+          saveAudioUrl('summary', dataUrl);
+          setSavingVoice(false);
+        },
+        onError: () => {
+          setVoiceError(language === 'hi'
+            ? 'ऑडियो सेव नहीं हो सका। फिर से कोशिश करें।'
+            : 'Could not save voice recording. Please try again.');
+          setSavingVoice(false);
+        },
+      });
+      recorderRef.current = recorder;
+      setIsRecordingVoice(true);
+    } catch {
+      setVoiceError(language === 'hi'
+        ? 'माइक्रोफोन की अनुमति नहीं मिली।'
+        : 'Microphone permission denied or unavailable.');
+    }
+  };
 
   /* Use currentUser info if patient is logged in */
   const effectiveInfo = useMemo(() => ({
@@ -83,6 +130,31 @@ export default function SummaryPage() {
         );
       })}
 
+      {/* ── Voice message for doctor (Summary clip) ── */}
+      <div className="voice-note-box">
+        <button
+          type="button"
+          className={`voice-note-btn ${isRecordingVoice ? 'recording' : ''}`}
+          onClick={toggleSummaryVoice}
+          disabled={savingVoice}
+        >
+          {isRecordingVoice
+            ? `⏹️ ${labels.stopVoiceNote || 'Stop voice recording'}`
+            : savingVoice
+              ? `⏳ ${labels.processing}`
+              : audioUrls?.summary
+                ? `🎙️ ${labels.reRecordVoice || 'Re-record original voice'}`
+                : `🎙️ ${labels.recordOriginalVoice || 'Record original voice for doctor'}`}
+        </button>
+        {voiceError && <p className="login-error" style={{ marginTop: 8 }}>⚠️ {voiceError}</p>}
+        {audioUrls?.summary && !isRecordingVoice && (
+          <div className="audio-player-inline" style={{ marginTop: 10, justifyContent: 'center', flexDirection: 'column' }}>
+            <span className="voice-saved-tag">✅ {labels.originalVoiceSaved || 'Original voice saved'}</span>
+            <audio controls src={audioUrls.summary} className="audio-el" />
+          </div>
+        )}
+      </div>
+
       <p className="summary-timestamp">🕐 {summary.generatedAt}</p>
 
       {/* ── Action buttons ── */}
@@ -90,7 +162,7 @@ export default function SummaryPage() {
         <button className="edit-btn" onClick={handleEdit}>
           ✏️ {labels.edit}
         </button>
-        <button className="confirm-btn" onClick={handleConfirm}>
+        <button className="confirm-btn" onClick={handleConfirm} disabled={isRecordingVoice || savingVoice}>
           ✅ {labels.confirmSend}
         </button>
       </div>
