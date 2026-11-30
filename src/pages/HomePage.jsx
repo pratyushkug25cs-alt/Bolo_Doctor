@@ -20,7 +20,7 @@ export default function HomePage() {
 
   const handleStart = () => {
     if (!language) setLanguage('hi');
-    setScreen('patient-info');
+    setScreen('patient-info', { step: 0 });
   };
 
   return (

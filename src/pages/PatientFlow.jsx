@@ -39,6 +39,7 @@ function voicePrompt(labels, key) {
 export default function PatientFlow() {
   const {
     language, setScreen, currentUser,
+    flowStep: step, setFlowStep: setStep, goBack,
     patientInfo, setPatientInfo,
     responses, updateResponse,
     saveAudioUrl, audioUrls,
@@ -59,7 +60,6 @@ export default function PatientFlow() {
   }, [currentUser, setPatientInfo]);
 
   /* ── Step management ── */
-  const [step, setStep] = useState(0); // 0 = patient info, 1-4 = questions
   const [isRecording, setIsRecording] = useState(false);
   const [isVoiceNoteRecording, setIsVoiceNoteRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -72,6 +72,25 @@ export default function PatientFlow() {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const hasSpokenRef = useRef(false);
+
+  /* ── Reset transient UI & restore saved draft when step changes (supports Back button) ── */
+  useEffect(() => {
+    hasSpokenRef.current = false;
+    setSpeechError('');
+    setIsVoiceNoteRecording(false);
+    setTranscript('');
+    if (step >= 1 && step <= 4) {
+      const qKey = QUESTION_KEYS[step - 1];
+      const existing = responses?.[qKey] || '';
+      const voiceLabel = `(${labels.originalVoiceSaved || 'Voice recording'})`;
+      setTypedText(existing === voiceLabel ? '' : existing);
+    } else {
+      setTypedText('');
+    }
+    return () => {
+      window.speechSynthesis?.cancel();
+    };
+  }, [step]);
 
   /* ── AI voice greeting on first question ── */
   useEffect(() => {
@@ -96,12 +115,6 @@ export default function PatientFlow() {
         }
       })();
     }
-  }, [step]);
-
-  useEffect(() => {
-    hasSpokenRef.current = false;
-    setSpeechError('');
-    setIsVoiceNoteRecording(false);
   }, [step]);
 
   /* Cleanup mic/TTS on unmount */
@@ -332,7 +345,10 @@ export default function PatientFlow() {
 
   /* ── Save & advance ── */
   const handleNext = () => {
-    if (step === 0) { setStep(1); return; }
+    if (step === 0) {
+      setScreen('patient-flow', { step: 1 });
+      return;
+    }
 
     const questionKey = QUESTION_KEYS[step - 1];
     const finalText =
@@ -346,15 +362,16 @@ export default function PatientFlow() {
     if (step < 4) {
       setStep(step + 1);
     } else {
-      const finalResponses = { ...responses, [questionKey]: finalText };
       /* Don't add report here — SummaryPage handles it on confirm */
       setScreen('summary');
     }
   };
 
   const handleBack = () => {
-    if (step === 0) { setScreen('home'); }
-    else { setTranscript(''); setTypedText(''); setStep(step - 1); }
+    if (!goBack()) {
+      if (step === 0) setScreen('home', { replace: true });
+      else setStep(step - 1);
+    }
   };
 
   /* ─────── RENDER: Patient Info (step 0) ─────── */

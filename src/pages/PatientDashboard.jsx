@@ -3,27 +3,26 @@
    submitted reports & doctor prescriptions
    ───────────────────────────────────────────── */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useApp } from '../context/AppContext';
 import { t } from '../utils/languages';
 
 export default function PatientDashboard() {
   const {
-    language, currentUser, setScreen,
+    language, currentUser, setScreen, goBack,
+    patientReport: viewingReport, setPatientReport: setViewingReport,
     getPatientReports,
   } = useApp();
 
   const labels = t(language || 'hi');
   const myReports = getPatientReports(currentUser?.id);
 
-  const [viewingReport, setViewingReport] = useState(null);
-
   if (viewingReport) {
     return (
       <PrescriptionView
         report={viewingReport}
         labels={labels}
-        onBack={() => setViewingReport(null)}
+        onBack={() => { if (!goBack()) setViewingReport(null); }}
       />
     );
   }
@@ -31,7 +30,7 @@ export default function PatientDashboard() {
   return (
     <div className="page patient-dash-page">
       <div className="flow-header">
-        <button className="back-btn" onClick={() => setScreen('home')}>
+        <button className="back-btn" onClick={() => goBack('home')}>
           ← {labels.home}
         </button>
         <span className="step-label">

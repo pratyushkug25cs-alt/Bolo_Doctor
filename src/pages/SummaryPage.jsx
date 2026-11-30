@@ -13,7 +13,7 @@ const QUESTION_KEYS = ['problem', 'symptoms', 'medicines', 'duration'];
 
 export default function SummaryPage() {
   const {
-    language, setScreen, currentUser,
+    language, setScreen, goBack, currentUser,
     patientInfo, responses, audioUrls, saveAudioUrl,
     addReport,
   } = useApp();
@@ -83,11 +83,13 @@ export default function SummaryPage() {
     report.patientId = currentUser?.id || null;
     report.status = 'pending';
     addReport(report);
-    setScreen('sent');
+    setScreen('sent', { replace: true, resetEpoch: true });
   };
 
   const handleEdit = () => {
-    setScreen('patient-flow');
+    if (!goBack()) {
+      setScreen('patient-flow', { step: 4 });
+    }
   };
 
   return (
@@ -177,7 +179,7 @@ export function SentConfirmation() {
 
   const handleDone = () => {
     resetPatientFlow();
-    setScreen('home');
+    setScreen('home', { replace: true, resetEpoch: true });
   };
 
   return (
@@ -195,7 +197,7 @@ export function SentConfirmation() {
       </button>
 
       <button className="action-card records-card" style={{ marginTop: 16 }}
-        onClick={() => { resetPatientFlow(); setScreen('patient-dashboard'); }}>
+        onClick={() => { resetPatientFlow(); setScreen('patient-dashboard', { replace: true, resetEpoch: true }); }}>
         <span className="action-icon">📁</span>
         <span className="action-label">
           {language === 'hi' ? 'मेरे रिकॉर्ड देखें' : 'View My Records'}

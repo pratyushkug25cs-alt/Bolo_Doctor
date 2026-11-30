@@ -16,7 +16,7 @@ function isDeletableReport(report) {
 
 export default function DoctorDashboard() {
   const {
-    language, setScreen, reports, currentUser,
+    language, setScreen, goBack, reports, currentUser,
     activeReport, setActiveReport,
     updateReportNote, updateReportStatus, deleteReports,
     cloudEnabled, refreshReports,
@@ -110,7 +110,7 @@ export default function DoctorDashboard() {
         labels={labels}
         lang={language}
         doctorName={currentUser?.name || 'Doctor'}
-        onBack={() => setActiveReport(null)}
+        onBack={() => { if (!goBack()) setActiveReport(null); }}
         onUpdateNote={(note) => {
           updateReportNote(activeReport.id, note);
           setActiveReport({ ...activeReport, doctorNote: note, status: 'prescribed' });
@@ -122,6 +122,7 @@ export default function DoctorDashboard() {
         onDeleteReport={async () => {
           const removed = await deleteReports([activeReport.id]);
           if (removed > 0) {
+            goBack();
             setDeleteNotice(
               language === 'hi'
                 ? '✅ रिपोर्ट हटा दी गई।'
@@ -138,7 +139,7 @@ export default function DoctorDashboard() {
   return (
     <div className="page doctor-page">
       <div className="flow-header">
-        <button className="back-btn" onClick={() => setScreen('home')}>
+        <button className="back-btn" onClick={() => goBack('home')}>
           ← {labels.home}
         </button>
         {cloudEnabled ? (
