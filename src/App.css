@@ -1373,6 +1373,199 @@ body {
   cursor: pointer;
 }
 
+/* ═══════════════════════════════════════════
+   DOCTOR BULK & SINGLE REPORT DELETE UI
+   ═══════════════════════════════════════════ */
+
+.select-toolbar {
+  width: 100%;
+  background: #ffffff;
+  border: 2px solid #e0e8ef;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.select-toolbar-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.select-toolbar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.select-toolbar-info {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #455a64;
+}
+
+.select-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.select-mode-btn,
+.select-all-btn,
+.select-cancel-btn,
+.delete-selected-btn,
+.confirm-delete-btn,
+.cancel-delete-btn,
+.detail-delete-btn {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 2px solid transparent;
+}
+
+.select-mode-btn {
+  background: #ffebee;
+  border-color: #ef9a9a;
+  color: #c62828;
+}
+
+.select-mode-btn:hover {
+  background: #e53935;
+  border-color: #e53935;
+  color: #ffffff;
+}
+
+.select-all-btn {
+  background: #e8f5f5;
+  border-color: #0d7377;
+  color: #0d7377;
+}
+
+.select-cancel-btn,
+.cancel-delete-btn {
+  background: #f5f5f5;
+  border-color: #cfd8dc;
+  color: #455a64;
+}
+
+.delete-selected-btn,
+.confirm-delete-btn {
+  background: #d32f2f;
+  border-color: #d32f2f;
+  color: #ffffff;
+}
+
+.delete-selected-btn:disabled,
+.confirm-delete-btn:disabled,
+.select-all-btn:disabled,
+.select-cancel-btn:disabled,
+.cancel-delete-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.delete-confirm-bar {
+  background: #ffebee;
+  border: 2px solid #ef5350;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.delete-confirm-text {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #b71c1c;
+  margin-bottom: 10px;
+}
+
+.delete-confirm-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.delete-notice-msg {
+  background: #e8f5e9;
+  color: #2e7d32;
+  border: 1px solid #81c784;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.report-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.select-checkbox {
+  width: 20px;
+  height: 20px;
+  accent-color: #d32f2f;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.report-card.selectable:hover {
+  border-color: #ef5350;
+}
+
+.report-card.selected {
+  border-color: #d32f2f;
+  background: #fff5f5;
+  box-shadow: 0 4px 14px rgba(211, 47, 47, 0.14);
+}
+
+.report-card.locked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.report-card.locked:hover {
+  border-color: #e0e8ef;
+  box-shadow: none;
+}
+
+.select-hint {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0d7377;
+}
+
+.select-hint.locked {
+  color: #78909c;
+}
+
+.detail-delete-wrap {
+  margin-top: 14px;
+}
+
+.detail-delete-btn {
+  width: 100%;
+  padding: 14px;
+  font-size: 0.95rem;
+  background: #ffebee;
+  border-color: #ef9a9a;
+  color: #c62828;
+  border-radius: 12px;
+}
+
+.detail-delete-btn:hover {
+  background: #d32f2f;
+  border-color: #d32f2f;
+  color: #ffffff;
+}
+
 /* ── Responsive ── */
 @media (max-width: 480px) {
   html {

@@ -13,6 +13,7 @@ import {
   fetchCloudReports,
   pushCloudReport,
   patchCloudReport,
+  deleteCloudReports,
   subscribeCloudReports,
 } from '../utils/firebaseSync';
 
@@ -232,6 +233,27 @@ export function AppProvider({ children }) {
     await patchCloudReport(reportId, { doctorNote: note, status: 'prescribed' });
   }, []);
 
+  const deleteReports = useCallback(async (reportIds) => {
+    if (currentUser?.role !== 'doctor' || !Array.isArray(reportIds) || !reportIds.length) {
+      return 0;
+    }
+    const idSet = new Set(reportIds);
+    const deletableIds = reports
+      .filter(r => idSet.has(r.id) && (r.status === 'reviewed' || r.status === 'prescribed'))
+      .map(r => r.id);
+    if (!deletableIds.length) return 0;
+
+    const deleteSet = new Set(deletableIds);
+    setReports(prev => {
+      const next = prev.filter(r => !deleteSet.has(r.id));
+      saveJSON('bolo_reports', next);
+      return next;
+    });
+    setActiveReport(prev => (prev && deleteSet.has(prev.id) ? null : prev));
+    await deleteCloudReports(deletableIds);
+    return deletableIds.length;
+  }, [currentUser, reports]);
+
   /* ── Filtered getters ── */
   const getPatientReports = useCallback((patientId) => {
     return reports.filter(
@@ -266,7 +288,7 @@ export function AppProvider({ children }) {
         /* Reports */
         reports, addReport,
         activeReport, setActiveReport,
-        updateReportNote, updateReportStatus,
+        updateReportNote, updateReportStatus, deleteReports,
         resetPatientFlow,
         /* Getters */
         getPatientReports, getPendingReports, getReviewedReports,

@@ -134,6 +134,25 @@ export async function patchCloudReport(reportId, updates) {
   }
 }
 
+export async function deleteCloudReports(reportIds) {
+  if (!Array.isArray(reportIds) || !reportIds.length || !isCloudSyncEnabled()) {
+    return false;
+  }
+  try {
+    await Promise.all(
+      reportIds.map((id) =>
+        fbFetch(`/reports/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        })
+      )
+    );
+    return true;
+  } catch (err) {
+    console.warn('Cloud report delete failed:', err.message);
+    return false;
+  }
+}
+
 /**
  * Subscribe to real-time report updates using Firebase SSE + polling fallback.
  * Returns an unsubscribe cleanup function.
